@@ -2,57 +2,86 @@
 // CONFIGURATION & STATE
 // ==========================================
 const API_URL = 'http://localhost:3000';
-// Retrieve user from LocalStorage if they logged in previously
 let currentUser = JSON.parse(localStorage.getItem('timeswap_user'));
+let authToken = localStorage.getItem('timeswap_token');
+const socket = io(API_URL);
 
 // ==========================================
 // INITIALIZATION
 // ==========================================
 document.addEventListener('DOMContentLoaded', () => {
     updateNav();
-    // Redirect based on auth state
     if (currentUser) {
         showPage('slots');
     } else {
         showPage('home');
     }
+    
+    // Set today's date in filter
+    const today = new Date().toISOString().split('T')[0];
+    document.getElementById('dateFilter').value = today;
+
+    // Socket listeners
+    socket.on('slotsUpdated', () => {
+        if (document.getElementById('slots').classList.contains('active')) fetchSlots();
+        if (document.getElementById('dashboard').classList.contains('active')) loadDashboard();
+    });
+
+    socket.on('notification', (data) => {
+        if (currentUser && currentUser._id === data.userId) {
+            showToast(data.message, 'success');
+            if (document.getElementById('dashboard').classList.contains('active')) loadDashboard();
+        }
+    });
 });
 
 // ==========================================
 // NAVIGATION & UI LOGIC
 // ==========================================
-
-// Handles switching between virtual "pages"
 function showPage(pageId) {
-    // Hide all pages
-    document.querySelectorAll('.page').forEach(page => {
-        page.classList.remove('active');
-    });
-    // Show requested page
+    document.querySelectorAll('.page').forEach(page => page.classList.remove('active'));
     document.getElementById(pageId).classList.add('active');
 
-    // Trigger specific logic based on the page opened
     if (pageId === 'slots') fetchSlots();
     if (pageId === 'dashboard') loadDashboard();
 }
 
-// Updates navbar to show/hide Login and Logout buttons
 function updateNav() {
     if (currentUser) {
         document.getElementById('auth-link').style.display = 'none';
         document.getElementById('logout-link').style.display = 'block';
+        document.getElementById('dashboard-link').style.display = 'block';
+        if (currentUser.isAdmin) {
+            document.getElementById('admin-link').style.display = 'block';
+        } else {
+            document.getElementById('admin-link').style.display = 'none';
+        }
     } else {
         document.getElementById('auth-link').style.display = 'block';
         document.getElementById('logout-link').style.display = 'none';
+        document.getElementById('dashboard-link').style.display = 'none';
+        document.getElementById('admin-link').style.display = 'none';
     }
 }
 
-// ==========================================
-// AUTHENTICATION LOGIC (Controllers via API)
-// ==========================================
+function showToast(message, type = 'success') {
+    const container = document.getElementById('toast-container');
+    const toast = document.createElement('div');
+    toast.className = `toast ${type}`;
+    toast.innerHTML = message;
+    container.appendChild(toast);
 
+    setTimeout(() => {
+        toast.style.animation = 'fadeOut 0.3s ease forwards';
+        setTimeout(() => toast.remove(), 300);
+    }, 4000);
+}
+
+// ==========================================
+// AUTHENTICATION LOGIC
+// ==========================================
 async function handleRegister(e) {
-    e.preventDefault(); // Prevent page reload
+    e.preventDefault();
     const name = document.getElementById('regName').value;
     const email = document.getElementById('regEmail').value;
     const password = document.getElementById('regPassword').value;
@@ -64,16 +93,14 @@ async function handleRegister(e) {
             body: JSON.stringify({ name, email, password })
         });
         const data = await res.json();
-
         if (res.ok) {
-            alert('Registration successful! Please login.');
+            showToast('Registration successful! Please login.', 'success');
             document.getElementById('registerForm').reset();
         } else {
-            alert(data.message || 'Error registering');
+            showToast(data.message || 'Error registering', 'error');
         }
     } catch (error) {
-        console.error(error);
-        alert('Server error during registration');
+        showToast('Server error during registration', 'error');
     }
 }
 
@@ -91,83 +118,98 @@ async function handleLogin(e) {
         const data = await res.json();
 
         if (res.ok) {
-            // Save user in state and localStorage
             currentUser = data.user;
+            authToken = data.token;
             localStorage.setItem('timeswap_user', JSON.stringify(currentUser));
+            localStorage.setItem('timeswap_token', authToken);
             updateNav();
             document.getElementById('loginForm').reset();
-            showPage('slots'); // Redirect to slots
+            showPage('slots'); 
+            showToast('Logged in successfully', 'success');
         } else {
-            alert(data.message || 'Invalid credentials');
+            showToast(data.message || 'Invalid credentials', 'error');
         }
     } catch (error) {
-        console.error(error);
-        alert('Server error during login');
+        showToast('Server error during login', 'error');
     }
 }
 
 function logout() {
     localStorage.removeItem('timeswap_user');
+    localStorage.removeItem('timeswap_token');
     currentUser = null;
+    authToken = null;
     updateNav();
-    showPage('home'); // Redirect to home
+    showPage('home');
+    showToast('Logged out successfully', 'success');
+}
+
+function authHeaders() {
+    return {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${authToken}`
+    };
 }
 
 // ==========================================
 // SLOT MANAGEMENT LOGIC
 // ==========================================
-
-// Fetch and display available/released slots
 async function fetchSlots() {
     try {
-        const res = await fetch(`${API_URL}/slots`);
+        const dateStr = document.getElementById('dateFilter').value;
+        const query = dateStr ? `?date=${dateStr}` : '';
+        const res = await fetch(`${API_URL}/slots${query}`);
         const slots = await res.json();
         const container = document.getElementById('slots-container');
-        container.innerHTML = ''; // Clear loading state
+        container.innerHTML = ''; 
 
         if (slots.length === 0) {
-            container.innerHTML = '<p>No slots found. Go to the Admin tab to seed database.</p>';
+            container.innerHTML = '<p>No slots found for this date.</p>';
             return;
         }
 
         let hasAvailableSlots = false;
 
         slots.forEach(slot => {
-            // Only render slots that can be booked
-            if (slot.status === 'available' || slot.status === 'released') {
+            if (slot.status === 'available' || slot.status === 'released' || (slot.status === 'booked' && currentUser && (!slot.userId || slot.userId._id !== currentUser._id))) {
                 hasAvailableSlots = true;
                 const card = document.createElement('div');
                 card.className = `card ${slot.status}`;
 
-                const isReleased = slot.status === 'released';
-                const message = isReleased
-                    ? 'Someone freed up this slot. Claim it quickly!'
-                    : 'Standard available time slot.';
+                let message = 'Standard available time slot.';
+                let actionBtn = `<button class="btn primary" onclick="bookSlot('${slot._id}')">Book Now</button>`;
+                
+                if (slot.status === 'released') {
+                    message = 'Someone freed up this slot. Claim it quickly!';
+                } else if (slot.status === 'booked') {
+                    message = `Currently booked by ${slot.userId.name}. You can join the waitlist.`;
+                    const isWaitlisted = currentUser && slot.waitlist.some(u => u._id === currentUser._id);
+                    actionBtn = isWaitlisted 
+                        ? `<button class="btn secondary" disabled>Waitlisted</button>` 
+                        : `<button class="btn warning" onclick="bookSlot('${slot._id}')">Join Waitlist</button>`;
+                }
 
                 card.innerHTML = `
-                    <h3>🕒 ${slot.time}</h3>
+                    <h3>📅 ${slot.date} | 🕒 ${slot.time}</h3>
                     <span class="status-badge status-${slot.status}">${slot.status}</span>
                     <p>${message}</p>
-                    <button class="btn primary" onclick="bookSlot('${slot._id}')">Book Now</button>
+                    ${actionBtn}
                 `;
                 container.appendChild(card);
             }
         });
 
         if (!hasAvailableSlots) {
-            container.innerHTML = '<p>No slots currently available. Please check back later!</p>';
+            container.innerHTML = '<p>You have already booked all available slots, or there are none currently.</p>';
         }
-
     } catch (error) {
-        console.error('Error fetching slots:', error);
-        document.getElementById('slots-container').innerHTML = '<p style="color:red">Failed to connect to server. Is Node.js running?</p>';
+        document.getElementById('slots-container').innerHTML = '<p style="color:red">Failed to connect to server.</p>';
     }
 }
 
-// Load user's booked slots into the dashboard
 async function loadDashboard() {
     if (!currentUser) {
-        alert('Please login to view your dashboard');
+        showToast('Please login to view your dashboard', 'error');
         showPage('login');
         return;
     }
@@ -180,38 +222,46 @@ async function loadDashboard() {
         const container = document.getElementById('my-slots-container');
         container.innerHTML = '';
 
-        // Filter slots that belong to the current user and are booked
-        const mySlots = slots.filter(slot =>
-            slot.userId &&
-            slot.userId._id === currentUser._id &&
-            slot.status === 'booked'
-        );
+        const myBookedSlots = slots.filter(slot => slot.userId && slot.userId._id === currentUser._id && slot.status === 'booked');
+        const myWaitlistedSlots = slots.filter(slot => slot.waitlist.some(u => u._id === currentUser._id));
 
-        if (mySlots.length === 0) {
-            container.innerHTML = '<p>You have no upcoming appointments booked.</p>';
+        if (myBookedSlots.length === 0 && myWaitlistedSlots.length === 0) {
+            container.innerHTML = '<p>You have no upcoming appointments or waitlisted slots.</p>';
             return;
         }
 
-        mySlots.forEach(slot => {
+        myBookedSlots.forEach(slot => {
             const card = document.createElement('div');
             card.className = 'card booked';
             card.innerHTML = `
-                <h3>🕒 ${slot.time}</h3>
+                <h3>📅 ${slot.date} | 🕒 ${slot.time}</h3>
                 <span class="status-badge status-booked">Booked by You</span>
                 <p>If you cannot make it to this appointment, please release it so others can use it.</p>
-                <button class="btn warning" onclick="releaseSlot('${slot._id}')">Release Slot</button>
+                <button class="btn danger" onclick="releaseSlot('${slot._id}')">Release Slot</button>
             `;
             container.appendChild(card);
         });
+
+        myWaitlistedSlots.forEach(slot => {
+            const card = document.createElement('div');
+            card.className = 'card released'; // Reuse styling
+            card.innerHTML = `
+                <h3>📅 ${slot.date} | 🕒 ${slot.time}</h3>
+                <span class="status-badge status-released">Waitlisted</span>
+                <p>You are on the waitlist. You will automatically claim this if it gets released.</p>
+                <button class="btn warning" onclick="leaveWaitlist('${slot._id}')">Leave Waitlist</button>
+            `;
+            container.appendChild(card);
+        });
+
     } catch (error) {
-        console.error('Error loading dashboard:', error);
+        showToast('Error loading dashboard', 'error');
     }
 }
 
-// Book a slot
 async function bookSlot(slotId) {
     if (!currentUser) {
-        alert('You must be logged in to book a slot.');
+        showToast('You must be logged in to book a slot.', 'error');
         showPage('login');
         return;
     }
@@ -219,71 +269,88 @@ async function bookSlot(slotId) {
     try {
         const res = await fetch(`${API_URL}/book`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ slotId, userId: currentUser._id })
+            headers: authHeaders(),
+            body: JSON.stringify({ slotId })
         });
         const data = await res.json();
 
         if (res.ok) {
-            alert('Slot booked successfully!');
-            fetchSlots(); // Refresh UI
+            showToast(data.waitlisted ? 'Added to waitlist!' : 'Slot booked successfully!', 'success');
+            fetchSlots();
         } else {
-            alert(data.message || 'Failed to book slot');
+            showToast(data.message || 'Failed to book slot', 'error');
         }
     } catch (error) {
-        console.error(error);
-        alert('Server error while booking');
+        showToast('Server error while booking', 'error');
     }
 }
 
-// Release a booked slot
 async function releaseSlot(slotId) {
-    // Confirm action (optional but good for UX)
-    if (!confirm("Are you sure you want to release this slot? You will lose this booking.")) return;
+    if (!confirm("Are you sure you want to release this slot?")) return;
 
     try {
         const res = await fetch(`${API_URL}/release`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ slotId, userId: currentUser._id })
+            headers: authHeaders(),
+            body: JSON.stringify({ slotId })
         });
         const data = await res.json();
 
         if (res.ok) {
-            alert('Slot released successfully! It is now available for others.');
-            loadDashboard(); // Refresh UI
+            showToast('Slot released successfully!', 'success');
+            loadDashboard(); 
         } else {
-            alert(data.message || 'Failed to release slot');
+            showToast(data.message || 'Failed to release slot', 'error');
         }
     } catch (error) {
-        console.error(error);
-        alert('Server error while releasing');
+        showToast('Server error while releasing', 'error');
+    }
+}
+
+async function leaveWaitlist(slotId) {
+    try {
+        const res = await fetch(`${API_URL}/waitlist/leave`, {
+            method: 'POST',
+            headers: authHeaders(),
+            body: JSON.stringify({ slotId })
+        });
+        const data = await res.json();
+
+        if (res.ok) {
+            showToast('Left waitlist successfully!', 'success');
+            loadDashboard(); 
+        } else {
+            showToast(data.message || 'Failed to leave waitlist', 'error');
+        }
+    } catch (error) {
+        showToast('Server error while leaving waitlist', 'error');
     }
 }
 
 // ==========================================
 // ADMIN LOGIC
 // ==========================================
-
-// Call admin seed endpoint to create dummy data
 async function seedDatabase() {
     const msgElement = document.getElementById('admin-message');
     msgElement.innerText = 'Seeding database...';
     msgElement.style.color = 'black';
 
     try {
-        const res = await fetch(`${API_URL}/admin/seed`, { method: 'POST' });
+        const res = await fetch(`${API_URL}/admin/seed`, { 
+            method: 'POST',
+            headers: authHeaders()
+        });
         const data = await res.json();
 
         if (res.ok) {
             msgElement.innerText = '✅ ' + data.message;
             msgElement.style.color = 'green';
+            showToast(data.message, 'success');
         } else {
-            msgElement.innerText = '❌ Failed to seed database.';
+            msgElement.innerText = '❌ ' + (data.message || 'Failed to seed database.');
             msgElement.style.color = 'red';
         }
     } catch (error) {
-        console.error('Error seeding DB:', error);
         msgElement.innerText = '❌ Error: Could not connect to server.';
         msgElement.style.color = 'red';
     }

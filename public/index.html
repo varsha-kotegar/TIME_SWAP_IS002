@@ -11,12 +11,12 @@
 <body>
     <!-- Navbar Navigation -->
     <nav class="navbar">
-        <div class="logo">TimeSwap ⏳</div>
+        <div class="logo">TimeSwap</div>
         <ul class="nav-links">
             <li><a href="#" onclick="showPage('home')">Home</a></li>
             <li><a href="#" onclick="showPage('slots')">Available Slots</a></li>
-            <li><a href="#" onclick="showPage('dashboard')">My Dashboard</a></li>
-            <li><a href="#" onclick="showPage('admin')">Admin</a></li>
+            <li id="dashboard-link" style="display:none;"><a href="#" onclick="showPage('dashboard')">My Dashboard</a></li>
+            <li id="admin-link" style="display:none;"><a href="#" onclick="showPage('admin')">Admin</a></li>
             <li id="auth-link"><a href="#" onclick="showPage('login')" class="btn primary btn-small">Login</a></li>
             <li id="logout-link" style="display:none;"><a href="#" onclick="logout()" class="btn danger btn-small">Logout</a></li>
         </ul>
@@ -63,7 +63,12 @@
         <div id="slots" class="page">
             <div class="page-header">
                 <h2>Available Time Slots</h2>
-                <p>Browse and book open or newly released slots.</p>
+                <p>Browse, book, or waitlist for open or newly released slots.</p>
+                <div class="date-filter">
+                    <label for="dateFilter"><strong>Filter by Date: </strong></label>
+                    <input type="date" id="dateFilter" onchange="fetchSlots()">
+                    <button class="btn secondary btn-small" onclick="document.getElementById('dateFilter').value=''; fetchSlots()">Clear</button>
+                </div>
             </div>
             <div id="slots-container" class="grid">
                 <!-- Slots will be dynamically injected here by JavaScript -->
@@ -78,8 +83,8 @@
             </div>
             
             <div class="dashboard-section">
-                <h3>My Booked Appointments</h3>
-                <p class="subtitle">If you can't make it, please release the slot for someone else.</p>
+                <h3>My Booked & Waitlisted Appointments</h3>
+                <p class="subtitle">If you can't make it, please release the slot for someone else. You will auto-claim waitlisted slots if they free up.</p>
                 <div id="my-slots-container" class="grid">
                     <!-- User's specific slots injected here -->
                 </div>
@@ -94,7 +99,7 @@
             </div>
             <div class="admin-card">
                 <h3>Database Seeding</h3>
-                <p>Click the button below to generate default time slots in the database. <strong>Warning: This clears existing slots!</strong></p>
+                <p>Click the button below to generate default time slots in the database for the next 3 days. <strong>Warning: This clears existing slots!</strong></p>
                 <br>
                 <button class="btn warning" onclick="seedDatabase()">Generate Sample Slots</button>
                 <div id="admin-message" class="message"></div>
@@ -103,7 +108,11 @@
 
     </div>
 
+    <!-- Toast Container -->
+    <div id="toast-container"></div>
+
     <!-- Main Logic Script -->
+    <script src="/socket.io/socket.io.js"></script>
     <script src="script.js"></script>
 </body>
 </html>

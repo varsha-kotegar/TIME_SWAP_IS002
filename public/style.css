@@ -277,3 +277,48 @@ input:focus {
     margin-top: 1rem;
     font-weight: 500;
 }
+
+/* ==========================================
+   DATE FILTER & TOASTS
+   ========================================== */
+.date-filter {
+    margin-top: 1rem;
+    display: flex;
+    justify-content: center;
+    gap: 1rem;
+    align-items: center;
+}
+.date-filter input {
+    padding: 0.5rem;
+    width: auto;
+}
+
+#toast-container {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    z-index: 1000;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.toast {
+    background: var(--card-bg);
+    color: var(--text-color);
+    padding: 1rem;
+    border-radius: 8px;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+    border-left: 4px solid var(--primary-color);
+    animation: slideInRight 0.3s ease-out forwards;
+    min-width: 250px;
+}
+.toast.success { border-left-color: var(--secondary-color); }
+.toast.error { border-left-color: var(--danger-color); }
+@keyframes slideInRight {
+    from { transform: translateX(100%); opacity: 0; }
+    to { transform: translateX(0); opacity: 1; }
+}
+@keyframes fadeOut {
+    from { opacity: 1; }
+    to { opacity: 0; }
+}
